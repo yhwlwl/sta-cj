@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { pbkdf2Sync } from 'node:crypto';
+import { serveProtectedAsset } from '../lib/host-auth.js';
+const salt=Buffer.alloc(16, 42);
+const password='synthetic-test-password-not-used-in-production';
+const enc='v1$'+salt.toString('hex')+'$'+pbkdf2Sync(password,salt,600000,32,'sha256').toString('hex');
+const req=(pw,method='GET')=>new Request('https://example.invalid/',{method,headers:pw===undefined?{}:{Authorization:'Basic '+Buffer.from('host:'+pw).toString('base64')}});
+test('missing verifier, anonymous and wrong password denied; exact host password returns protected asset',()=>{
+  delete process.env.STA_HOST_VERIFIER;
+  assert.equal(serveProtectedAsset(req(password),'index.html','text/html').status,401);
+  process.env.STA_HOST_VERIFIER=enc;
+  assert.equal(serveProtectedAsset(req(),'index.html','text/html').status,401);
+  assert.equal(serveProtectedAsset(req('wrong'),'sta-logo.webp','image/webp').status,401);
+  let r=serveProtectedAsset(req(password),'index.html','text/html');
+  assert.equal(r.status,200);
+  assert.match(r.headers.get('Cache-Control'),/no-store/);
+  assert.equal(serveProtectedAsset(req(password,'HEAD'),'sta-logo.webp','image/webp').status,200);
+  assert.equal(serveProtectedAsset(req(password,'POST'),'index.html','text/html').status,405);
+});
