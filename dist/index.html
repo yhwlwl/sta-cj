@@ -5050,19 +5050,19 @@ function matrix(a,winners,t){
 // Local coordinates, seconds, 120 physics ticks per second. The simulator has
 // no access to names, departments, prize history, UI clocks or render quality.
 // Adapted from STA 年会抽奖 V0.6: the original second-prize TRIPLE TRACK machine.
-function staTripleEngine(n=100){
-const R=Math.min(8,Math.sqrt(640*225/Math.max(1,n))*.39),DT=1/120,G=500,W=1000,H=1240,C=(v,l,h)=>Math.max(l,Math.min(h,v));
-function create(n,q,order){const cols=n<=240?20:Math.floor(650/(2*R+2));return {n,q,tick:0,balls:order.map((id,i)=>({id,slot:i,x:500+(i%cols-(cols-1)*.5)*(n<=240?21:650/cols),y:44+Math.floor(i/cols)*(2*R+2),vx:0,vy:0,active:true,lane:null,best:n,worst:1})),wins:[],events:[],a:0,b:0,om:0,om2:0,target:0,target2:0,mixX:500,mixV:0,mixA:0,mixTarget:0,mixOm:0,ga:Infinity,gb:Infinity,bridge:0,bridgeTarget:0,bridgeV:0,belt:0,beltTarget:0,piston:0,pistonV:0,done:false}}
-function event(s,u,meta){u>>>=0;s.target=(u&1?1:-1)*(1.5+((u>>>1)%130)/100);s.target2=(u&256?1:-1)*(1.25+((u>>>9)%125)/100);s.bridgeTarget=(u&65536)?1.05:.12;s.beltTarget=(u&131072?1:-1)*(65+((u>>>18)%76));s.mixTarget=(u&4?1:-1)*(2.1+((u>>>3)%130)/100);if(s.tick===4320)s.ga=s.tick+((u>>>24)%90);if(s.tick===5040)s.gb=s.tick+((u>>>24)%90);s.events.push({tick:s.tick,u,motor:s.target,selector:s.target2,bridge:s.bridgeTarget,belt:s.beltTarget,ga:Number.isFinite(s.ga)?s.ga:null,gb:Number.isFinite(s.gb)?s.gb:null,meta})}
+function staTripleEngine(n=100,version=6){
+const R=Math.min(8,Math.sqrt(640*225/Math.max(1,n))*.39),DT=1/120,G=500,W=1000,laneEnd=version===7?2100:920,mergeEnd=version===7?laneEnd+4*220+75:920,dy=mergeEnd-920,finishY=1205+dy,H=1240+dy,mixTicks=version===7?600:4320,C=(v,l,h)=>Math.max(l,Math.min(h,v));
+function create(n,q,order){const cols=n<=240?20:Math.floor(650/(2*R+2));return {n,q,tick:0,balls:order.map((id,i)=>({id,slot:i,x:500+(i%cols-(cols-1)*.5)*(n<=240?21:650/cols),y:44+Math.floor(i/cols)*(2*R+2),vx:0,vy:0,active:true,lane:null,best:n,worst:1})),wins:[],events:[],a:0,b:0,om:0,om2:0,target:0,target2:0,mixX:500,mixV:0,mixA:0,mixTarget:0,mixOm:0,ga:version===7?mixTicks:Infinity,gb:version===7?1200:Infinity,bridge:0,bridgeTarget:0,bridgeV:0,belt:0,beltTarget:0,piston:0,pistonV:0,done:false}}
+function event(s,u,meta){u>>>=0;s.target=(u&1?1:-1)*(1.5+((u>>>1)%130)/100);s.target2=(u&256?1:-1)*(1.25+((u>>>9)%125)/100);s.bridgeTarget=(u&65536)?1.05:.12;s.beltTarget=(u&131072?1:-1)*(65+((u>>>18)%76));s.mixTarget=(u&4?1:-1)*(2.1+((u>>>3)%130)/100);if(version===6&&s.tick===4320)s.ga=s.tick+((u>>>24)%90);if(version===6&&s.tick===5040)s.gb=s.tick+((u>>>24)%90);s.events.push({tick:s.tick,u,motor:s.target,selector:s.target2,bridge:s.bridgeTarget,belt:s.beltTarget,ga:Number.isFinite(s.ga)?s.ga:null,gb:Number.isFinite(s.gb)?s.gb:null,meta})}
 function geom(s){const a=[];const add=(x1,y1,x2,y2,r=0,k='wall',om=0,cx=0,cy=0,vx=0,vy=0,e=.4,belt=0)=>a.push({x1,y1,x2,y2,r,k,om,cx,cy,vx,vy,e,belt,minx:Math.min(x1,x2)-r-R,maxx:Math.max(x1,x2)+r+R,miny:Math.min(y1,y2)-r-R,maxy:Math.max(y1,y2)+r+R});function rotor(x,y,l,p,om,k='rotor',blades=2){for(let i=0;i<blades;i++){let angle=p+i*Math.PI*2/blades;add(x,y,x+Math.cos(angle)*l,y+Math.sin(angle)*l,4,k,om,x,y)}}function gate(x1,x2,y,t){let f=C((s.tick-t)/60,0,1),k=(x2-x1)/2*(1-f);if(k>.3){add(x1,y,x1+k,y,3,'gate');add(x2-k,y,x2,y,3,'gate')}}
-add(150,20,850,20);add(150,20,150,920);add(850,20,850,920);
+add(150,20,850,20);add(150,20,150,mergeEnd);add(850,20,850,mergeEnd);
 if(s.tick<s.ga+60){
 for(let i=0;i<4;i++){let a=s.mixA+i*Math.PI/2;add(s.mixX,207,s.mixX+Math.cos(a)*100,207+Math.sin(a)*100,5,'mix',s.mixOm,s.mixX,207,s.mixV,0,.75);}
 rotor(265,215,87,s.a,s.om,'rotor',3);rotor(735,215,87,-s.a,-s.om,'rotor',3);
 let f=C((s.tick-s.ga)/60,0,1),k=350*(1-f);if(k>.3){add(150,320,150+k,320,3,'mixbelt',0,0,0,0,0,.45, s.mixOm*120);add(850-k,320,850,320,3,'mixbelt',0,0,0,0,0,.45,s.mixOm*120);}
 }
 rotor(500,385,84,s.b,s.om2,'split',2);
-add(380,440,380,900,3,'divider');add(620,440,620,900,3,'divider');
+add(380,440,380,laneEnd-20,3,'divider');add(620,440,620,laneEnd-20,3,'divider');
 add(155,457,254,505,3,'ramp');add(375,555,282,605,3,'ramp');add(154,690,267,738,3,'ramp');add(375,800,280,842,3,'ramp');
 add(155,565,155+130*Math.cos(s.bridge),565+130*Math.sin(s.bridge),4,'bridge',s.bridgeV,155,565);
 for(let row=0;row<7;row++)for(let j=0;j<3-(row%2);j++){let x=430+j*70+(row%2)*35,y=475+row*55;add(x,y,x,y,7,'peg')}
@@ -5071,27 +5071,49 @@ rotor(735,535,68,s.b,s.om2,'wheel',6);rotor(735,850,58,-s.b,-s.om2,'wheel',6);
 add(626,641,754,680,5,'belt',0,0,0,0,0,.25,s.belt);
 add(844,720,777,754,3,'ramp');
 add(620,755+s.piston,708,789+s.piston,5,'piston',0,0,0,0,s.pistonV,.7);
-add(150,920,420,1040,3,'ramp');add(850,920,580,1040,3,'ramp');add(420,1040,420,1070);add(580,1040,580,1070);gate(420,580,1050,s.gb);
-rotor(500,1030,55,s.a,s.om,'paddle',2);add(420,1070,486,1155,2,'ramp');add(580,1070,514,1155,2,'ramp');add(486,1155,486,1220);add(514,1155,514,1220);rotor(500,1100,36,s.b,s.om2,'paddle',2);
+if(version===7){
+ // Lower machine: offset gravity-fed chutes, a second peg bank and powered wheels.
+ // Real collision surfaces only: no per-player boost, teleport or guessed placing.
+ for(let i=0;i<8;i++){
+  let y=951+i*136;
+  if(i%2===0)add(154,y,i<8?294:310,y+(i<8?72:96),3,'ramp');
+  else add(376,y,i<8?236:220,y+(i<8?72:93),3,'ramp');
+  const x=i%2?706:742;
+  rotor(x,y+30,i<8?55:65,i%2?s.b:-s.a,i%2?s.om2:-s.om,'wheel',i<8?4:3);
+  if(i%2===0)add(625,y+76,711,y+112,4,'belt',0,0,0,0,0,.3,s.belt*.6);
+  else add(846,y+74,758,y+110,4,'ramp');
+  if(i%2===0){for(let j=0;j<3;j++)add(430+j*70,y+18,430+j*70,y+18,8,'peg')}
+  else{for(let j=0;j<2;j++)add(465+j*70,y+4,465+j*70,y+4,8,'peg');rotor(500,y+71,58,s.a+i*.8,s.om,'paddle',2)}
+ }
+ // Four full physical chutes after the three lanes join. The only outlet
+ // alternates sides, giving each ball a real final series of traversals.
+ for(let i=0;i<4;i++){
+  const y=laneEnd+45+i*220;
+  if(i%2===0)add(150,y,775,y+152,5,'ramp');
+  else add(850,y,225,y+152,5,'ramp');
+ }
+}
+add(150,mergeEnd,420,1040+dy,3,'ramp');add(850,mergeEnd,580,1040+dy,3,'ramp');add(420,1040+dy,420,1070+dy);add(580,1040+dy,580,1070+dy);gate(420,580,1050+dy,s.gb);
+rotor(500,1030+dy,55,s.a,s.om,'paddle',2);add(420,1070+dy,486,1155+dy,2,'ramp');add(580,1070+dy,514,1155+dy,2,'ramp');add(486,1155+dy,486,1220+dy);add(514,1155+dy,514,1220+dy);rotor(500,1100+dy,36,s.b,s.om2,'paddle',2);
 return a}
 function hit(b,o){if(b.x<o.minx||b.x>o.maxx||b.y<o.miny||b.y>o.maxy)return;let dx=o.x2-o.x1,dy=o.y2-o.y1,l=dx*dx+dy*dy,q=l?C(((b.x-o.x1)*dx+(b.y-o.y1)*dy)/l,0,1):0,x=o.x1+q*dx,y=o.y1+q*dy,ex=b.x-x,ey=b.y-y,d=Math.sqrt(ex*ex+ey*ey),m=R+o.r;if(d>=m)return;if(d<1e-6){ex=0;ey=-1;d=1}let nx=ex/d,ny=ey/d,p=m-d+.02;b.x+=nx*p;b.y+=ny*p;let inv=l?1/Math.sqrt(l):0,vx=o.vx-o.om*(y-o.cy)+dx*inv*o.belt,vy=o.vy+o.om*(x-o.cx)+dy*inv*o.belt,v=(b.vx-vx)*nx+(b.vy-vy)*ny;if(v<0){b.vx-=(1+o.e)*v*nx;b.vy-=(1+o.e)*v*ny;let tx=-ny,ty=nx,vt=(b.vx-vx)*tx+(b.vy-vy)*ty,f=C(vt,-Math.abs(v)*((o.k==='belt'||o.k==='mixbelt')?.9:.19),Math.abs(v)*((o.k==='belt'||o.k==='mixbelt')?.9:.19));b.vx-=f*tx;b.vy-=f*ty}}
 function pair(a,b){let x=b.x-a.x,y=b.y-a.y,d2=x*x+y*y;if(d2>=4*R*R)return;let d=Math.sqrt(d2);if(d<1e-7){x=1;y=0;d=1}let nx=x/d,ny=y/d,p=(2*R-d)*.5+.005;a.x-=nx*p;a.y-=ny*p;b.x+=nx*p;b.y+=ny*p;let v=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;if(v<0){let k=-v*.72;a.vx-=k*nx;a.vy-=k*ny;b.vx+=k*nx;b.vy+=k*ny}}
 function pairs(active){const map=new Map();for(let b of active){let x=Math.floor(b.x/20),y=Math.floor(b.y/20),key=x+y*100;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){let a=map.get(key+dx+dy*100);if(a)for(let p of a)pair(p,b)}let a=map.get(key);if(a)a.push(b);else map.set(key,[b])}}
 function contain(b,s){
 if(b.y<28){b.y=28;if(b.vy<0)b.vy*=-.4;}
-if(b.y<=920){if(b.x<158){b.x=158;if(b.vx<0)b.vx*=-.4;}if(b.x>842){b.x=842;if(b.vx>0)b.vx*=-.4;}}
+if(b.y<=mergeEnd){if(b.x<158){b.x=158;if(b.vx<0)b.vx*=-.4;}if(b.x>842){b.x=842;if(b.vx>0)b.vx*=-.4;}}
 if(s.tick<s.ga&&b.y>309&&b.py<=309){b.y=309;if(b.vy>0)b.vy*=-.4;}
 }
-function step(s){if(s.done)return;s.tick++;s.om+=C(s.target-s.om,-DT*5,DT*5);s.om2+=C(s.target2-s.om2,-DT*5,DT*5);s.a+=s.om*DT;s.b+=s.om2*DT;s.mixOm+=C(s.mixTarget-s.mixOm,-DT*6,DT*6);s.mixA+=s.mixOm*DT;let oldX=s.mixX;s.mixX=500+220*Math.sin(s.tick*DT*1.35);s.mixV=(s.mixX-oldX)/DT;let prev=s.bridge;s.bridge+=C(s.bridgeTarget-s.bridge,-DT*2,DT*2);s.bridgeV=(s.bridge-prev)/DT;s.belt+=C(s.beltTarget-s.belt,-DT*150,DT*150);prev=s.piston;s.piston=-19*(1+Math.sin(s.b*2));s.pistonV=(s.piston-prev)/DT;const walls=geom(s),bands=Array.from({length:24},()=>[]);for(const o of walls){const lo=C(Math.floor((o.miny-32)/64),0,23),hi=C(Math.floor((o.maxy+32)/64),0,23);for(let i=lo;i<=hi;i++)bands[i].push(o)}const nearby=b=>bands[C(Math.floor(b.y/64),0,23)],active=s.balls.filter(b=>b.active),arr=[];
+function step(s){if(s.done)return;s.tick++;s.om+=C(s.target-s.om,-DT*5,DT*5);s.om2+=C(s.target2-s.om2,-DT*5,DT*5);s.a+=s.om*DT;s.b+=s.om2*DT;s.mixOm+=C(s.mixTarget-s.mixOm,-DT*6,DT*6);s.mixA+=s.mixOm*DT;let oldX=s.mixX;s.mixX=500+220*Math.sin(s.tick*DT*1.35);s.mixV=(s.mixX-oldX)/DT;let prev=s.bridge;s.bridge+=C(s.bridgeTarget-s.bridge,-DT*2,DT*2);s.bridgeV=(s.bridge-prev)/DT;s.belt+=C(s.beltTarget-s.belt,-DT*150,DT*150);prev=s.piston;s.piston=-19*(1+Math.sin(s.b*2));s.pistonV=(s.piston-prev)/DT;const walls=geom(s),bands=Array.from({length:version===7?Math.ceil((H+128)/64):24},()=>[]),lastBand=bands.length-1;for(const o of walls){const lo=C(Math.floor((o.miny-32)/64),0,lastBand),hi=C(Math.floor((o.maxy+32)/64),0,lastBand);for(let i=lo;i<=hi;i++)bands[i].push(o)}const nearby=b=>bands[C(Math.floor(b.y/64),0,lastBand)],active=s.balls.filter(b=>b.active),arr=[];
 for(let b of active){b.px=b.x;b.py=b.y;b.vy+=G*DT;b.vx*=.9995;b.vy*=.9995;let v=Math.sqrt(b.vx*b.vx+b.vy*b.vy);if(v>630){b.vx*=630/v;b.vy*=630/v}b.x+=b.vx*DT;b.y+=b.vy*DT}
 for(let k=0;k<3;k++){for(let b of active)for(let o of nearby(b))hit(b,o);pairs(active);for(let b of active)contain(b,s)}
-for(let b of active){for(let o of nearby(b))hit(b,o);contain(b,s);if(b.lane===null&&b.y>460&&b.y<900)b.lane=b.x<380?0:b.x<620?1:2;if(b.y>=1205&&b.py<1205&&b.x>=486&&b.x<=514)arr.push({b,f:C((1205-b.py)/(b.y-b.py||1),0,1)})}
+for(let b of active){for(let o of nearby(b))hit(b,o);contain(b,s);if(b.lane===null&&b.y>460&&b.y<900)b.lane=b.x<380?0:b.x<620?1:2;if(b.y>=finishY&&b.py<finishY&&b.x>=486&&b.x<=514)arr.push({b,f:C((finishY-b.py)/(b.y-b.py||1),0,1)})}
 if(s.tick%60===0){let rank=active.slice().sort((a,b)=>b.y-a.y||a.id-b.id);rank.forEach((b,i)=>{let r=i+1+s.wins.length;b.best=Math.min(b.best,r);b.worst=Math.max(b.worst,r)})}
 arr.sort((a,b)=>a.f-b.f||s.balls.indexOf(a.b)-s.balls.indexOf(b.b));for(let {b,f} of arr){if(s.wins.length>=s.q)break;b.active=false;s.wins.push({id:b.id,tick:s.tick,f,x:b.x,y:b.y,lane:b.lane,worst:b.worst})}if(s.wins.length>=s.q)s.done=true}
-return {R,DT,G,W,H,create,event,geom,step}}
+return {R,DT,G,W,H,laneEnd,mergeEnd,finishY,mixTicks,create,event,geom,step}}
 
-function staTripleRun(seed,n,q){
- const e=staTripleEngine(n),s=e.create(n,n,Array.from({length:n},(_,i)=>i));let st=seed>>>0
+function staTripleRun(seed,n,q,version=6){
+ const e=staTripleEngine(n,version),s=e.create(n,n,Array.from({length:n},(_,i)=>i));let st=seed>>>0
  function step(){if(s.done)return
   if(s.tick%360===0){st=(Math.imul(st,1664525)+1013904223)>>>0;e.event(s,st)}
   e.step(s)
@@ -5476,80 +5498,138 @@ function lineUp(){
 }
 function singleGrandStart(replay){
  const job=round,{a,leg}=job
- job.engine=staTripleRun(leg.seed,a.length,leg.places)
+ job.engine=staTripleRun(leg.seed,a.length,leg.places,leg.v)
  Object.assign(job,{cam:0,debt:0,last:0,closed:0,champAt:0,section:-1,replay:replay||false})
  animate('running',100,singleGrandPaint,singleGrandEnd)
 }
 function singleGrandPaint(t){
  const j=round,{e,s,step}=j.engine,{a,leg}=j
  const elapsed=max(0,t-j.last);j.last=t
- if(t>1.5){j.debt+=min(elapsed,t-1.5)*(s.tick<4320?3:.68)*120
+ if(t>1.5){
+  const dt=min(elapsed,t-1.5);
+  if(leg.v===7){
+   // 5 real seconds for the mixer (including exact gate boundary on a slow frame).
+   // The 120Hz solver is unchanged; only the playback speed differs.
+   j.debt+=dt*120*(s.tick<e.mixTicks?1:(a.length<12?.95:.68))
+  }else j.debt+=dt*(s.tick<4320?3:.68)*120;
   while(j.debt>=1&&!s.done){step();j.debt--}}
  const complete=s.wins.length>=leg.places
  if(complete&&!j.champAt){j.champAt=t;span=t+2.1;hit()}
- const mix=s.tick<s.ga,level=mix?0:(s.wins.length>0||s.balls.some(b=>b.active&&b.y>=920)?2:1)
+ const laneEnd=e.laneEnd??920,mergeEnd=e.mergeEnd??laneEnd,finishY=e.finishY??1205
+ const active=s.balls.filter(b=>b.active),ranked=active.slice().sort((a,b)=>b.y-a.y||a.slot-b.slot)
+ const leader=ranked[0]?.y||0,mix=s.tick<s.ga
+ const level=mix?0:s.wins.length||leader>=laneEnd?2:1
  if(level!==j.section){if(j.section>=0){ping(440+level*110,.24,.028,690+level*95);j.beat=clock}j.section=level}
- const accent='#e7c987'
- const phases=['入场混合','三路竞争','汇合决胜'],summary=['全宽混合仓','三条并行赛道','单球出口']
- txt(prize().name+'  /  三路机械赛',64,108,31,'#fff5dc',650,630,'left')
- txt(a.length+' 人同场   ·   '+leg.places+' 个名额',1536,108,20,accent,520,490,'right')
- // A brushed-brass surround around the quiet ivory machine of V0.6.
- box(64,148,1090,620,23,'#282e2b');stroke('#b7b79b',1.2)
- ctx.save();ctx.beginPath();ctx.roundRect(66,150,1086,616,22);ctx.clip()
- const bg=ctx.createLinearGradient(66,150,1150,765);bg.addColorStop(0,'#f4f4e9');bg.addColorStop(.6,'#e2e8d9');bg.addColorStop(1,'#cbd8c6')
- ctx.fillStyle=bg;ctx.fillRect(66,150,1086,616)
- const active=s.balls.filter(b=>b.active),leader=active.reduce((v,b)=>max(v,b.y),0)
- const aim=complete?652:min(652,max(0,leader-415))
+ const gold='#edc987',ice='#eaf2ff',soft='#a2b1ca',sea='#25384d'
+ const phases=['混合仓','三路赛道','汇合出口']
+ const progress=complete?1:mix?0:min(.99,Math.max(j.stageProgress||0,(leader-320)/(finishY-320)))
+ j.stageProgress=progress
+ txt(prize().name+'   /   三路机械赛',64,111,30,ice,650,525,'left')
+ txt(a.length+' 人同场    ·    前 '+leg.places+' 名获奖',1144,111,20,gold,500,550,'right')
+ txt(j.replay?'赛程回放':'赛道进度',1178,111,19,gold,600,123,'left')
+ box(1290,108,185,7,4,'#a8c6ef30');if(progress>0)box(1290,108,185*progress,7,4,gold)
+ txt(floor(progress*100)+'%',1535,111,17,'white',600,57,'right')
+ // Match the cascade's native field and leaderboard bounds. The world coordinates
+ // rendered below are the same ones used by the solver, including moving contacts.
+ ctx.save();ctx.translate(64,153)
+ box(-4,-4,1088,620,23,'#090e1e');stroke('#dfbb784a',1.7)
+ ctx.beginPath();ctx.roundRect(0,0,1080,612,19);ctx.clip()
+ const field=ctx.createLinearGradient(0,0,1080,612)
+ field.addColorStop(0,'#142844');field.addColorStop(.5,'#0b1424');field.addColorStop(1,'#25231f')
+ ctx.fillStyle=field;ctx.fillRect(0,0,1080,612)
+ const z=1.45,H=612/z,aim=complete?finishY-H+60:min(finishY-H+60,max(0,leader-H*.63))
  j.cam=mix?0:j.cam+(aim-j.cam)*(1-Math.exp(-elapsed*6.2))
- ctx.save();ctx.translate(100,154);ctx.scale(1.01,1.01);ctx.translate(0,-j.cam)
- const shape=[[150,20],[850,20],[850,920],[580,1040],[580,1070],[514,1155],[514,1220],[486,1220],[486,1155],[420,1070],[420,1040],[150,920]]
- ctx.beginPath();shape.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fillStyle='#f9f9f1';ctx.fill();stroke('#748875',2)
- for(const [x,w,t,c] of [[154,222,'01  捷径','#aec6aa38'],[384,232,'02  弹珠','#b1c9db38'],[624,222,'03  机械','#cfb59c38']]){
-  ctx.fillStyle=c;ctx.fillRect(x,440,w,466);txt(t,x+w*.5,428,18,'#5a7065',600,w)
+ ctx.translate(540-z*500,0);ctx.scale(z,z);ctx.translate(0,-j.cam)
+ const delta=mergeEnd-920
+ const shape=[[150,20],[850,20],[850,mergeEnd],[580,1040+delta],[580,1070+delta],[514,1155+delta],[514,finishY+15],[486,finishY+15],[486,1155+delta],[420,1070+delta],[420,1040+delta],[150,mergeEnd]]
+ const outline=()=>{ctx.beginPath();shape.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath()}
+ outline();ctx.fillStyle='#142235';ctx.fill()
+ ctx.save();ctx.clip()
+ for(let x=150;x<850;x+=60)line(x,j.cam,x,j.cam+H,'#9ab7d209',.8)
+ for(let y=floor(j.cam/60)*60;y<j.cam+H;y+=60){
+  line(150,y,850,y,'#9ab7d20e',.8)
+  if(y>24){line(150,y,157,y,'#9caebc76',1.2);line(843,y,850,y,'#9caebc76',1.2)}
  }
- ctx.setLineDash([4,3]);line(486,1205,514,1205,'#527f65',2.6);ctx.setLineDash([])
- txt('单球出口',571,1206,17,'#58705d',650,120,'left')
- for(const o of e.geom(s)){
+ for(const [x,w,c] of [[151,229,'#87bfe30b'],[381,239,'#d3c5a10b'],[621,229,'#8aaacf0b']]){
+  ctx.fillStyle=c;ctx.fillRect(x,440,w,laneEnd-440)
+ }
+ ctx.restore()
+ const segs=e.geom(s)
+ ctx.save();ctx.lineCap='round';ctx.lineJoin='round'
+ const hubs=new Map()
+ for(const o of segs){
+  if(max(o.y1,o.y2)+o.r<j.cam-8||min(o.y1,o.y2)-o.r>j.cam+H+8)continue
   const pin=o.x1===o.x2&&o.y1===o.y2
-  if(pin){circle(o.x1,o.y1+1.7,o.r+1.4,'#687e6854');circle(o.x1,o.y1,o.r,'#829982');circle(o.x1-1.5,o.y1-1.7,o.r*.55,'#adbc9e');continue}
+  if(pin){circle(o.x1,o.y1,o.r+.8,'#091320');circle(o.x1,o.y1,o.r,'#9baebc');circle(o.x1,o.y1,o.r*.73,'#526a80');circle(o.x1-o.r*.16,o.y1-o.r*.23,o.r*.34,'#dbe2df');continue}
   const motor=['mix','wheel','paddle','rotor','bridge','split'].includes(o.k)
-  const col=['mixbelt','belt'].includes(o.k)?'#739384':o.k==='gate'?'#9c845e':motor?'#ad906a':'#829480',w=max(3,o.r*2)
-  line(o.x1,o.y1+2,o.x2,o.y2+2,'#37463942',w+2)
-  line(o.x1,o.y1,o.x2,o.y2,col,w);line(o.x1,o.y1-1,o.x2,o.y2-1,'#ffffff68',1)
-  if(o.k==='belt'||o.k==='mixbelt'){
+  const belt=o.k==='belt'||o.k==='mixbelt',moving=motor||o.k==='piston',w=max(2.1,o.r*2)
+  const col=belt?'#68968c':o.k==='gate'?'#dec282':moving?'#ae915e':o.k==='wall'?'#7591a8':'#849aad'
+  line(o.x1,o.y1+1.2,o.x2,o.y2+1.2,'#07101b',w+2.2)
+  line(o.x1,o.y1,o.x2,o.y2,col,w)
+  line(o.x1,o.y1-w*.25,o.x2,o.y2-w*.25,moving?'#ead1a2ac':'#dfedf0a8',max(.6,w*.15))
+  if(belt){
    const dx=o.x2-o.x1,dy=o.y2-o.y1,l=Math.hypot(dx,dy),off=((s.tick*o.belt/120)%13+13)%13
-   for(let z=off;z<l;z+=13){const x=o.x1+dx*z/l,y=o.y1+dy*z/l;line(x-2*dy/l,y+2*dx/l,x+2*dy/l,y-2*dx/l,'#dbe7d9',1.6)}
+   for(let n=off;n<l;n+=13){const x=o.x1+dx*n/l,y=o.y1+dy*n/l;line(x-2*dy/l,y+2*dx/l,x+2*dy/l,y-2*dx/l,'#d9e8d8',1.35)}
   }
-  if(o.k==='piston')line((o.x1+o.x2)/2,o.y1+2,(o.x1+o.x2)/2,810,'#748b7a',6)
-  if(motor){circle(o.cx,o.cy,7,'#586d63');circle(o.cx-1,o.cy-1,2.8,'#e4dfc9')}
+  if(motor)hubs.set(o.cx+','+o.cy,[o.cx,o.cy])
  }
- const inks=['#638f7c','#b98058','#668aab','#a07f9e','#8e975d','#9e876b','#618e91','#9c6970']
- for(const b of active){if(b.y<j.cam-12||b.y>j.cam+630)continue
-  const r=e.R,c=inks[b.slot%8];circle(b.x,b.y+1,r+1,'#32433355');circle(b.x,b.y,r,c);circle(b.x-r*.3,b.y-r*.32,r*.32,'#ffffffaa')
+ for(const [x,y] of hubs.values()){circle(x,y,5.5,'#1d2631');stroke('#d0bd96',1);circle(x-.4,y-.5,2,'#d1c6b4')}
+ ctx.restore()
+ if(j.cam+H>=finishY-30){
+  line(486,finishY,514,finishY,'#f7d898',2.3)
+  line(528,finishY,555,finishY,'#d7ae7380',1)
+  txt('FINISH   /   冲线',563,finishY,13,gold,620,140,'left')
  }
- const ranked=active.slice().sort((a,b)=>b.y-a.y||a.slot-b.slot)
+ for(const b of active){
+  if(b.y<j.cam-12||b.y>j.cam+H+12)continue
+  const r=e.R,c=raceColor(b.slot)
+  // Build once per enamel colour, not one gradient or glow per ball per frame.
+  const skins=j.ballSkins||(j.ballSkins=new Map());let skin=skins.get(c)
+  if(!skin){
+   skin=make(64,64);const g=skin.getContext('2d'),paint=g.createRadialGradient(21,18,1,32,32,29)
+   paint.addColorStop(0,'#f3faff');paint.addColorStop(.21,c);paint.addColorStop(.7,c);paint.addColorStop(1,'#27364b')
+   g.fillStyle=paint;g.beginPath();g.arc(32,32,28,0,T);g.fill()
+   g.strokeStyle=c;g.lineWidth=1.3;g.stroke()
+   g.beginPath();g.arc(32,32,21,3.65,4.65);g.strokeStyle='#ffffffc0';g.lineWidth=2.6;g.stroke()
+   skins.set(c,skin)
+  }
+  ctx.drawImage(skin,b.x-r*1.14,b.y-r*1.14,r*2.28,r*2.28)
+ }
  if(!mix){
- const labels=[];for(const b of ranked){if(labels.length>=3)break
-  const x=min(789,max(211,b.x)),y=b.y-22
-  if(y<j.cam+32||y>j.cam+575||labels.some(k=>abs(k[0]-x)<125&&abs(k[1]-y)<30)||active.some(v=>v!==b&&abs(v.x-x)<55&&abs(v.y-y)<18))continue
-  labels.push([x,y]);box(x-58,y-12,116,24,6,'#344b3edc');txt(label(a[b.id]),x,y,15,'#fff',600,107)
- }}
+  const labels=[]
+  for(const b of ranked){if(labels.length>=2)break
+   const x=min(797,max(203,b.x)),y=b.y-23
+   if(y<j.cam+19||y>j.cam+H-18||labels.some(p=>abs(p[0]-x)<98&&abs(p[1]-y)<24)||active.some(v=>v!==b&&abs(v.x-x)<45&&abs(v.y-y)<14))continue
+   labels.push([x,y]);box(x-46,y-9,92,18,4,'#0a1424ef');stroke(raceColor(b.slot)+'58',.7)
+   txt(label(a[b.id]),x,y,11.8,ice,610,86)
+  }
+ }
  ctx.restore()
- // Fixed, unobtrusive rail identifies the live area without covering racing balls.
- txt('STA   /   06',85,187,16,'#516a58',650,140,'left')
- txt(phases[level],85,221,23,'#34523e',620,150,'left')
- ctx.restore()
- box(1176,148,359,620,22,'#1c251f');stroke('#b9ab826f',1.1)
- txt('赛程',1202,190,25,'#eeeeda',640,180,'left')
- phases.forEach((p,i)=>{const yy=256+i*68,c=i===level?accent:i<level?'#acbc9e':'#899487'
-   circle(1208,yy,4,i===level?accent:'#778474');txt(p,1227,yy,20,c,i===level?670:500,144,'left')
-   txt(summary[i],1507,yy,17,c,480,123,'right')})
- line(1200,452,1508,452,'#d1c69a44')
- txt(complete?'冲线顺序':mix?'当前参赛':'领先球员',1201,487,21,'#f4f1d8',610,175,'left')
- const names=(s.wins.length?s.wins.map(w=>w.id):ranked.map(b=>b.id)).slice(0,5)
- names.forEach((id,i)=>{const yy=537+i*42;txt(mix?'·':pad(i+1),1210,yy,18,accent,550,40,'left');txt(label(a[id]),1253,yy,20,'#edf3e7',580,250,'left')})
- txt('场次  '+leg.seed.toString(16).toUpperCase().padStart(8,'0'),68,813,17,'#a4b6a8',500,355,'left')
- txt(complete?'冲线！':level===0?'全宽混合仓 · 自动开闸':level===2?'三路汇合 · 按实际过线先后排名':'捷径、弹珠、机械 · 三路并行',800,812,21,accent,530,780)
+ // Status/standings use the same type scale and row grammar as second prize.
+ const x=1176,y=149,w=359
+ box(x,y,w,620,20,'#0a1022db');stroke('#dfbb7846')
+ txt(complete?'冲线名次':mix?'起跑编号':'实时排名',x+26,y+40,24,'#f4f7ff',650,184,'left')
+ txt(pad(min(s.wins.length,leg.places))+' / '+pad(leg.places),x+w-25,y+41,22,gold,600,121,'right')
+ line(x+24,y+77,x+w-24,y+77,'#dfbb7847')
+ const rows=6
+ if(!j.raceBoard||j.raceBoard.level!==level||t-j.raceBoard.t>=.22||j.raceBoard.n!==s.wins.length){
+  const ordered=mix?active:ranked
+  j.raceBoard={t,level,n:s.wins.length,list:[...s.wins.slice(0,rows).map(v=>({id:v.id,at:(v.tick-1+v.f)/120})),...ordered.slice(0,rows).map(b=>({id:b.id}))].slice(0,rows)}
+ }
+ j.raceBoard.list.forEach(({id,at},i)=>{
+  const b=s.balls.find(b=>b.id===id),slot=b?.slot??id,yy=y+119+i*61,c=raceColor(slot)
+  if(i===0&&!mix)box(x+11,yy-24,w-22,48,8,'#dcc08416')
+  txt(mix?'·':pad(i+1),x+34,yy,18,at?gold:soft,600)
+  box(x+59,yy-13,43,26,6,c+'29');txt(pad(slot+1),x+80.5,yy,17,c,700,40)
+  txt(label(a[id]),x+115,yy,21,at?'#fff3db':ice,590,152,'left')
+  const note=at?at.toFixed(2)+'s':mix?'就位':b?.lane!=null?['捷径','弹珠','机械'][b.lane]:'分流'
+  txt(note,x+w-23,yy,16,at?gold:soft,500,73,'right')
+ })
+ const yy=y+523
+ line(x+24,yy-13,x+w-24,yy-13,'#8d9db232',1)
+ phases.forEach((p,i)=>{const xx=x+26+i*104;line(xx,yy+17,xx+84,yy+17,i<=level?gold:'#435066',i===level?3:1.5);txt(p,xx,yy+43,17,i===level?ice:soft,i===level?630:500,95,'left')})
+ txt('场次  '+leg.seed.toString(16).toUpperCase().padStart(8,'0'),70,814,17,'#b6cae8',500,320,'left')
+ txt(complete?'冲线！':level===0?'混合仓就位  ·  自动开闸':level===2?'三路汇合  ·  按实际过线先后排名':'捷径、弹珠、机械  ·  三路并行',800,816,22,gold,500,650)
 }
 function singleGrandEnd(){
  const job=round,{a,leg}=job
@@ -5582,18 +5662,18 @@ function startRace(replay=null){
   round.leg=leg
  }
  const {a,leg}=round
- if(leg.v===6){singleGrandStart(replay);return}
+ if([6,7].includes(leg.v)){singleGrandStart(replay);return}
  const sim=makeCourse(leg.seed,a.length,leg.kind,leg.places,leg.v||1)
  for(const o of sim.obstacles){o.dx=o.arm*cos(o.phase);o.dy=o.arm*sin(o.phase);o.x=o.cx+o.travel*sin(o.phase)}
  Object.assign(round,{sim,cam:-100,progress:0,last:0,bank:0,click:0,lastHit:-1,cut:0,particles:[],rows:[],places:0})
  animate('running',130,runFrame,endRace)
 }
 function replayOf(){
- const r=records(prize()).find(r=>[1,2,3,4,6].includes(r.trace?.leg?.v))
+ const r=records(prize()).find(r=>[1,2,3,4,6,7].includes(r.trace?.leg?.v))
  return r?.trace
 }
 function endRace(){
- if(round.leg.v===6){singleGrandEnd();return}
+ if([6,7].includes(round.leg.v)){singleGrandEnd();return}
  const {sim,a,leg,replay}=round
  if(replay){setMode('results');return}
  // Complete the exact same course, including the original cutoff and all reserves.
@@ -6140,7 +6220,7 @@ function draw(){
  if(isRace(p)&&a.length>1){
  const grand=p.isGrand||p.id==='grand'
  if(grand){
-  const entries=round.a,leg={v:6,kind:'final',places:count,target:count,seed:crypto.getRandomValues(new Uint32Array(1))[0]}
+  const entries=round.a,leg={v:7,kind:'final',places:count,target:count,seed:crypto.getRandomValues(new Uint32Array(1))[0]}
   if(!checkpoint(entries,'running','',count,{leg}))return
   round={a:entries,leg};startRace();return
  }
@@ -6493,7 +6573,7 @@ function frame(now){
  const elapsed=(now-last)/1000,dt=min(.09,elapsed);last=now;frameSeconds=dt;clock+=dt
  // Ticket reveals are timed beats, not a simulation: slow projection frames must not stretch the draw.
  // Keep visible v4 competition paced in wall time without skipping fixed physics ticks.
- const liveFinal=mode==='running'&&[4,6].includes(round?.leg?.v)&&round.leg.kind==='final'&&!document.hidden
+ const liveFinal=mode==='running'&&[4,6,7].includes(round?.leg?.v)&&round.leg.kind==='final'&&!document.hidden
  time+=mode==='qualify'?elapsed:liveFinal?min(.25,elapsed):dt
  if(now-second>=1000){
  const fps=Math.round(countFrames*1000/(now-second))
@@ -6609,7 +6689,7 @@ function build(s,l){
  const idList=list=>arr(list).map(label),entryList=t=>arr(t?.entries).map(e=>label(e.id));
  const award=id=>({first:'一等奖',second:'二等奖',third:'三等奖',grand:'特等奖'}[id]||'自定义奖项 '+(prizes.findIndex(p=>p.id===id)+1));
  const legData=g=>g?{version:numeric(g.v),type:['heat','drop','final'].includes(g.kind)?g.kind:'other',seed:Number.isInteger(g.seed)?g.seed:null,places:numeric(g.places)}:null;
- function trace(t){if(!t)return null;const entry=entryList(t);return{engine:legData(t.leg),entryOrder:entry,finish:arr(t.finish).map((b,i)=>({rank:i+1,participant:entry[b.index]||null,simulationSeconds:numeric(b.seconds),...(t.leg?.v===6?{lane:[0,1,2].includes(b.lane)?['捷径','弹珠','机械'][b.lane]:null}:{})})),originalOrder:idList(t.rankIds),...(t.heat?{previousRound:{entryOrder:entryList(t.heat),originalOrder:idList(t.heat.rankIds),engine:legData(t.heat.leg)}}:{}),...(t.bits&&/^[01]+$/.test(t.bits)?{binaryChoices:t.bits,seats:arr(t.seats).map(v=>({participant:label(v.id),code:/^[01]+$/.test(v.code)?v.code:null}))}:{})}}
+ function trace(t){if(!t)return null;const entry=entryList(t);return{engine:legData(t.leg),entryOrder:entry,finish:arr(t.finish).map((b,i)=>({rank:i+1,participant:entry[b.index]||null,simulationSeconds:numeric(b.seconds),...([6,7].includes(t.leg?.v)?{lane:[0,1,2].includes(b.lane)?['捷径','弹珠','机械'][b.lane]:null}:{})})),originalOrder:idList(t.rankIds),...(t.heat?{previousRound:{entryOrder:entryList(t.heat),originalOrder:idList(t.heat.rankIds),engine:legData(t.heat.leg)}}:{}),...(t.bits&&/^[01]+$/.test(t.bits)?{binaryChoices:t.bits,seats:arr(t.seats).map(v=>({participant:label(v.id),code:/^[01]+$/.test(v.code)?v.code:null}))}:{})}}
  function event(e){try{const [prize,stage,bits,target,field,reserves,leg]=JSON.parse(e.sig);return{at:iso(e.at),stage:['running','pause','lineup','finalists'].includes(stage)?stage:'other',target:numeric(target),fieldInSavedOrder:idList(field),reserveOrder:idList(reserves),engine:legData(leg),...(typeof bits==='string'&&/^[01]+$/.test(bits)?{bits}:{})}}catch{return null}}
  const rows=arr(s.records).slice().reverse().sort((a,b)=>a.timestamp-b.timestamp);
  for(const r of rows)byRec.set(r.recordId,r);
