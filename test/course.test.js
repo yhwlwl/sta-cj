@@ -96,3 +96,33 @@ test('v3 reserve order exactly matches same-seed prefix for varied grand custom 
   }
  }
 })
+
+test('v4 uses permanent track geometry, a simultaneous gravity release and observed contact impulses',()=>{
+ const sim=nativeBuild(3482885241,8,'final',8,4)
+ assert.ok(sim.balls.every(b=>b.vx===0&&b.vy===0&&b.y===0))
+ const dims=sim.obstacles.map(o=>[o.x,o.y,o.R,o.arm])
+ assert.equal(sim.gates.length,0);assert.equal(sim.sprints.length,0)
+ for(let i=0;i<12;i++)sim.step()
+ const b=sim.balls[0];assert.ok(Math.abs(b.vy-64.5)<1e-8)
+ assert.ok(sim.balls.every(x=>x.y===b.y&&x.vx===0))
+ const seen=new Set()
+ while(sim.finishers.length<8&&sim.elapsed<75){
+  sim.step();for(const e of sim.events)seen.add(e[4]);sim.events.length=0
+ }
+ assert.ok(sim.finishers.length===8)
+ for(const type of ['guide','chute','wheel','bearing'])assert.ok(seen.has(type),type)
+ assert.deepEqual(dims,sim.obstacles.map(o=>[o.x,o.y,o.R,o.arm]))
+ assert.ok(sim.obstacles.every(o=>o.scale===1))
+})
+test('v4 uninterrupted, replay and reserve prefix share one real photo-finish order',()=>{
+ for(const [i,[n,k]] of [[8,1],[8,2],[8,5],[2,1],[16,10],[60,60]].entries()){
+  const seed=3482885241+i
+  const run=places=>{
+   const s=nativeBuild(seed,n,'final',places,4)
+   while(s.finishers.length<places&&s.elapsed<65){s.step();s.events.length=0}
+   assert.equal(s.finishers.length,places);assert.equal(new Set(s.finishers.map(b=>b.i)).size,places)
+   return s.finishers.map(b=>[b.i,b.at])
+  }
+  assert.deepEqual(run(k),run(n).slice(0,k))
+ }
+})

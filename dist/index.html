@@ -5054,6 +5054,111 @@ function makeCourse(seed,n,kind,places,version=2){
  const {sin,cos,sqrt,max,min,abs,floor,PI}=Math,TAU=PI*2
  let s=seed>>>0
  const rng=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296}
+ // v4 is a physical, time-invariant board. Previous engines below remain byte-for-byte replayable.
+ if(final&&version===4){
+  const balls=[],obstacles=[],sections=[],finishers=[],events=[],gates=[],sprints=[]
+  const tiers=15,g=645
+  let y=105,tick=0
+  const rod=(x1,y1,x2,y2,type='guide')=>{
+   const dx=(x2-x1)/2,dy=(y2-y1)/2,x=(x1+x2)/2,y0=(y1+y2)/2
+   obstacles.push({x,cx:x,y:y0,R:7,dx,dy,arm:Math.hypot(dx,dy),phase:Math.atan2(dy,dx),w:0,vel:0,travel:0,type,flash:-1,scale:1})
+  }
+  const wheel=(x,yy,arm,w,phase)=>{
+   obstacles.push({x,cx:x,y:yy,R:8,arm,phase,w,vel:0,travel:0,dx:arm*cos(phase),dy:arm*sin(phase),type:'wheel',flash:-1,scale:1})
+  }
+  const pin=(x,yy,R)=>obstacles.push({x,cx:x,y:yy,R,arm:0,phase:0,w:0,travel:0,dx:0,dy:0,type:'bearing',flash:-1,scale:1})
+  // Open-ended inclined guides. No flat catch pockets, vanishing pieces or invisible accelerators.
+  // Successive trays have offset drains; steep banks take a different line from shallow banks.
+  for(let j=0;j<tiers;j++){
+   const base=[170,370,195,348,210,380,165,350,180,365,150,355,215,368,176][j]
+   const drains=[base,base+530],crest=(drains[0]+drains[1])/2
+   const gap=[122,140,115,152,132,136,154,124,140,114,137,132,148,126,154][j],slope=.43+(j%3)*.045
+   const low=y+145,a=drains[0]-gap/2,b=drains[0]+gap/2,c=drains[1]-gap/2,d=drains[1]+gap/2
+   const bank=(x1,y1,x2,y2)=>{
+    if(j!==5&&j!==8&&j!==11&&j!==13){rod(x1,y1,x2,y2);return}
+    // Formed steel chutes are mounted as one curved part; the same polyline is
+    // used by the contact solver. Internal welds are not exposed as extra bumpers.
+    const pts=[]
+    for(let k=0;k<=6;k++){const f=k/6;pts.push([x1+(x2-x1)*f,y1+(y2-y1)*f+abs(y2-y1)*.57*f*(1-f)])}
+    for(let k=1;k<pts.length;k++){rod(...pts[k-1],...pts[k],'chute');const o=obstacles.at(-1);o.path=k===1?pts:null}
+   }
+   bank(-24,low-(a+24)*slope,a,low);bank(b,low,crest,low-(crest-b)*slope);bank(crest,low-(c-crest)*slope,c,low);bank(d,low,W+24,low-(W+24-d)*slope)
+   if(j===0)sections.push({y:y-87,code:'01',label:'双路分流'})
+   if(j===4)sections.push({y:y-100,code:'02',label:'拨轮变道'})
+   if(j===9)sections.push({y:y-95,code:'03',label:'交错弯道'})
+   if(j===13)sections.push({y:y-95,code:'04',label:'末段冲线'})
+   const driven=[4,6,9,12].includes(j),bearings=[1,3,7,10,13].includes(j)
+   if(driven){
+    for(const [i,x] of drains.entries())wheel(x,low+87,43,(i%2?1:-1)*(1.08+j*.065),rng()*TAU)
+   }else if(bearings){
+    for(const [i,x] of drains.entries())pin(x+(i?12:-12),low+76,17)
+   }
+   y+=driven?336:bearings?285:250
+  }
+  const finish=y+90
+  for(let i=0;i<n;i++)balls.push({i,x:(i+.5)*W/n+(rng()-.5)*min(4,W/n-2*r),y:0,vx:0,vy:0,spin:0,omega:0,prev:0,lot:rng(),place:0,at:0,trail:[],flash:-1})
+  const sim={W,r,hz,kind,places,version,balls,obstacles,sections,gates,sprints,finish,finishers,events,elapsed:0,tick,clearAt:Infinity,step}
+  // Static board broad phase; moving vanes stay inside their swept axle envelope.
+  const buckets=new Map(),bucket=128
+  for(const o of obstacles){
+   const h=(o.w?o.arm:abs(o.dy))+o.R+r+8
+   for(let i=floor((o.y-h)/bucket);i<=floor((o.y+h)/bucket);i++){
+    if(!buckets.has(i))buckets.set(i,[]);buckets.get(i).push(o)
+   }
+  }
+  function contact(b,o){
+   const reach=r+o.R
+   if(abs(b.x-o.x)>abs(o.dx)+reach||abs(b.y-o.y)>abs(o.dy)+reach)return
+   const k=o.arm?max(-1,min(1,((b.x-o.x)*o.dx+(b.y-o.y)*o.dy)/(o.arm*o.arm))):0
+   const ax=k*o.dx,ay=k*o.dy,nx0=b.x-o.x-ax,ny0=b.y-o.y-ay,l2=nx0*nx0+ny0*ny0
+   if(l2>=reach*reach||l2<1e-12)return
+   const d=sqrt(l2),nx=nx0/d,ny=ny0/d
+   b.x+=nx*(reach-d);b.y+=ny*(reach-d)
+   const rvx=b.vx+o.w*ay,rvy=b.vy-o.w*ax,vn=rvx*nx+rvy*ny
+   if(vn>=0)return
+   // Passive restitution, dry tangential friction and angular inertia of a solid disk.
+   const J=-(1+(-vn<28?0:o.type==='bearing'?.48:o.type==='wheel'?.27:.18))*vn
+   const slip=-rvx*ny+rvy*nx-b.omega*r,Jt=max(-.24*J,min(.24*J,-slip/3))
+   b.vx+=nx*J-ny*Jt;b.vy+=ny*J+nx*Jt;b.omega-=2*Jt/r
+   if(-vn>90&&tick-o.flash>8){o.flash=b.flash=tick;if(events.length<64)events.push([b.x,b.y,-vn,b.i,o.type])}
+  }
+  function step(){
+   if(finishers.length>=places)return
+   sim.tick=++tick;const t=sim.elapsed=tick/hz,crossed=[]
+   for(const o of obstacles)if(o.w){const a=o.phase+o.w*t;o.dx=o.arm*cos(a);o.dy=o.arm*sin(a)}
+   for(const b of balls){
+    if(b.place)continue;b.prev=b.y
+    if(tick%3===0){b.trail.push([b.x,b.y]);if(b.trail.length>8)b.trail.shift()}
+    b.vy+=g*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;b.spin+=b.omega*dt
+   }
+   // Alternate contact solve with pair solve; several passes prevent balls from pushing
+   // a neighbour through a thin guide. All impulses are local, never a function of rank.
+   for(let pass=0;pass<3;pass++){
+    for(let i=0;i<n;i++){
+     const a=balls[i];if(a.place)continue
+     for(let j=i+1;j<n;j++){
+      const b=balls[j];if(b.place||abs(b.x-a.x)>=2*r||abs(b.y-a.y)>=2*r)continue
+      const dx=b.x-a.x,dy=b.y-a.y,dd=dx*dx+dy*dy
+      if(dd>=4*r*r||dd<1e-12)continue
+      const dist=sqrt(dd),nx=dx/dist,ny=dy/dist,over=r-dist*.5
+      a.x-=nx*over;a.y-=ny*over;b.x+=nx*over;b.y+=ny*over
+      const impulse=max(0,((a.vx-b.vx)*nx+(a.vy-b.vy)*ny)*.65)
+      a.vx-=impulse*nx;a.vy-=impulse*ny;b.vx+=impulse*nx;b.vy+=impulse*ny
+     }
+    }
+    for(const b of balls)if(!b.place){
+     for(const o of buckets.get(floor(b.y/bucket))||[])contact(b,o)
+     if(b.x<r||b.x>W-r){b.vx=(b.x<r?1:-1)*abs(b.vx)*.38;b.x=min(W-r,max(r,b.x))}
+    }
+   }
+   for(const b of balls)if(!b.place&&b.y+r>=finish){
+    b.at=(tick-1+min(1,max(0,(finish-r-b.prev)/(b.y-b.prev||1))))/hz;crossed.push(b)
+   }
+   crossed.sort((a,b)=>a.at-b.at||a.lot-b.lot)
+   for(const b of crossed){if(finishers.length>=places)break;b.place=finishers.push(b);b.y=finish-r}
+  }
+  return sim
+ }
  const round5=x=>Math.round(x*100000)/100000
  const obstacles=[],balls=[],finishers=[],events=[],sprints=[],sections=[]
  let tick=0,Y=178
@@ -5288,7 +5393,7 @@ const isRace=p=>p.id==='second'||p.id==='grand'||p.isGrand
 const raceName=k=>k==='heat'?'旋翼入围赛':k==='final'?'机关决赛':'弹珠瀑布'
 function prepareRace(kind,members,places,heat,target=places){
  const a=uT(members)
- const leg={v:kind==='final'?3:2,kind,places,target}
+ const leg={v:kind==='final'?4:2,kind,places,target}
  if(!checkpoint(a,'lineup','',places,{leg,heat}))return
  round={a,leg,heat}
  setMode('lineup')
@@ -5331,7 +5436,7 @@ function startRace(replay=null){
  animate('running',130,runFrame,endRace)
 }
 function replayOf(){
- const r=records(prize()).find(r=>[1,2,3].includes(r.trace?.leg?.v))
+ const r=records(prize()).find(r=>[1,2,3,4].includes(r.trace?.leg?.v))
  return r?.trace
 }
 function endRace(){
@@ -5361,8 +5466,9 @@ function moveRace(t){
  const dt=max(0,t-round.last);round.last=t
  const remaining=sim.finish-max(...balls.map(b=>b.y))
  const grand=leg.kind==='heat'||leg.kind==='final',v2=leg.v>=2,launch=raceLaunch(leg)
- const speed=leg.v>=3&&leg.kind==='final'? .46*Math.max(1,1+(t-launch-25)*.42) :v2&&grand?(leg.kind==='final'?.62:.64)*Math.max(1,1+(t-launch-13)*.30):leg.kind==='final'?.88:.67
- const slow=1-(v2&&grand?.22:.60)*ease((284-remaining)/222)
+ const physical=leg.kind==='final'&&leg.v===4
+ const speed=physical?1:leg.v>=3&&leg.kind==='final'? .46*Math.max(1,1+(t-launch-25)*.42) :v2&&grand?(leg.kind==='final'?.62:.64)*Math.max(1,1+(t-launch-13)*.30):leg.kind==='final'?.88:.67
+ const slow=physical?1:1-(v2&&grand?.22:.60)*ease((284-remaining)/222)
  if(t>=launch)round.bank+=min(dt,t-launch)*sim.hz*speed*slow
  while(round.bank>=1&&finishers.length<places){sim.step();round.bank--}
  if(sim.events.length){
@@ -5391,6 +5497,18 @@ function moveRace(t){
  }
  const leader=sim.finish-remaining
  round.progress=max(round.progress,leader/sim.finish)
+ if(physical){
+  // Dolly back when the front pack stretches; never alter a ball to keep it in shot.
+  const active=balls.filter(b=>!b.place).map(b=>b.y).sort((a,b)=>b-a)
+  const trailing=active[min(active.length-1,6)]??leader
+  const spread=max(0,leader-trailing)
+  const requested=max(.55,min(1,(612-172)/max(440,spread)))
+  const alpha=1-Math.exp(-dt*4.5)
+  round.zoom=mix(round.zoom||1,requested,alpha)
+  const h=612/round.zoom,low=leader-h+100/round.zoom,high=trailing-62/round.zoom
+  const target=min(sim.finish-h+125/round.zoom,max(-100/round.zoom,low,Math.min(high,leader-h*.54)))
+  round.cam=mix(round.cam,target,1-Math.exp(-dt*9));return
+ }
  const focus=min(sim.finish-422,max(-100,leader-315))
  round.cam=mix(round.cam,max(round.cam,focus),1-Math.exp(-dt*9))
 }
@@ -5414,6 +5532,30 @@ function obstacle(o,sim){
  const {x,y,dx,dy,arm,type,scale:f}=o
  if(f===0)return
  const hot=o.flash<0?0:clamp(1-(sim.tick-o.flash)/27)
+ if(sim.version===4){
+  const R=o.R
+  if(type==='chute'&&!o.path)return
+  ctx.save();ctx.lineCap='round';ctx.lineJoin='round'
+  if(type==='guide'||type==='chute'){
+   const pts=o.path||[[x-dx,y-dy],[x+dx,y+dy]]
+   const path=(offset,width,shade)=>{ctx.beginPath();pts.forEach(([px,py],i)=>i?ctx.lineTo(px,py+offset):ctx.moveTo(px,py+offset));ctx.lineWidth=width;ctx.strokeStyle=shade;ctx.stroke()}
+   path(3,R*2+1,'#080e17');path(0,R*2,'#6b7780');path(-1,R*1.25,type==='chute'?'#a1b6bd':'#99a5a4');path(-R*.62,1.4,'#e1e2d7')
+   if(type==='guide')for(const f of [.18,.82]){const px=pts[0][0]+(pts[1][0]-pts[0][0])*f,py=pts[0][1]+(pts[1][1]-pts[0][1])*f;circle(px,py+1.5,2.5,'#505d63');circle(px-.35,py+.8,.88,'#bec8c5')}
+  }else if(type==='wheel'){
+   const A=o.arm;ctx.translate(x,y)
+   // Axle/mount behind the working arm. Every visible blade edge shares the capsule used for collision.
+   circle(0,0,A+6,'#19242c');stroke('#586468',1.4);circle(0,0,A-3,'#202d31');stroke('#35454c',2)
+   for(let k=0;k<6;k++){const p=k*PI/3;circle(cos(p)*(A+2),sin(p)*(A+2),1.7,'#9fa9a2')}
+   line(-dx,-dy,dx,dy,'#3a3022',R*2+2);line(-dx,-dy-1,dx,dy-1,'#b69761',R*2);line(-dx,-dy-2,dx,dy-2,'#dfc998',R*.72)
+   for(const k of [-1,1]){circle(k*dx,k*dy,R*.56,'#8a724d');circle(k*dx,k*dy,R*.26,'#ead6b4')}
+   circle(0,0,12,'#394145');stroke('#c9be9e',1.8);circle(0,0,4,'#d4c4a3')
+  }else if(type==='bearing'){
+   ctx.translate(x,y);circle(0,0,R,'#22323d');stroke('#adb8b5',1.8)
+   circle(0,0,R*.67,'#75858b');circle(0,0,R*.31,'#25363d')
+   if(hot>.2){ctx.beginPath();ctx.arc(0,0,R,-2.5,-.4);stroke('#e9ddba',2)}
+  }
+  ctx.restore();return
+ }
  const color=hot>.71?'#ffffff':type==='bumper'?'#faac6d':type==='shift'?'#80e9ff':o.arm?'#f7d099':gold?'#bbc6df':'#78bdff'
  const r=o.R*f
  ctx.save();ctx.translate(x,y)
@@ -5497,14 +5639,28 @@ function gatePanel(g,j,sim){
 }
 function raceField(ranked,t){
  const {sim,cam,a,leg}=round,{r,finish,balls,obstacles,gates}=sim
- const H=612,accent=tone(),final=leg.kind==='final',done=sim.finishers.length>=leg.places,launch=raceLaunch(leg)
+ const zoom=leg.v===4&&leg.kind==='final'?(round.zoom||1):1,H=612/zoom,accent=tone(),final=leg.kind==='final',done=sim.finishers.length>=leg.places,launch=raceLaunch(leg)
  ctx.save();ctx.translate(64,153)
- box(-4,-4,1088,H+8,23,'#090e1e');stroke(accent+'4b',1.7)
- ctx.beginPath();ctx.roundRect(0,0,1080,H,19);ctx.clip()
+ box(-4,-4,1088,620,23,'#090e1e');stroke(accent+'4b',1.7)
+ ctx.beginPath();ctx.roundRect(0,0,1080,612,19);ctx.clip()
  const field=ctx.createLinearGradient(0,0,1080,H)
  field.addColorStop(0,final?'#302416':leg.kind==='heat'?'#102939':'#071a38');field.addColorStop(.5,'#090f20');field.addColorStop(1,final?'#281d14':leg.kind==='heat'?'#102e36':'#0a244c')
- ctx.fillStyle=field;ctx.fillRect(0,0,1080,H)
+ ctx.fillStyle=field;ctx.fillRect(0,0,1080,612)
+ if(zoom!==1){ctx.translate((1-zoom)*540,0);ctx.scale(zoom,zoom)}
  ctx.translate(0,-cam)
+ if(sim.version===4){
+  // The camera reveals the edge of a mounted machine, not an empty miniature.
+  for(const side of [0,1080]){
+   const sign=side?1:-1
+   ctx.fillStyle='#17212b';ctx.fillRect(side+(side?0:-17),cam,17,H)
+   line(side+sign*3,cam,side+sign*3,cam+H,'#9c9d91',2.2)
+   line(side+sign*15,cam,side+sign*15,cam+H,'#58616a',1.4)
+   for(let yy=floor(cam/215)*215;yy<cam+H;yy+=215){
+    circle(side+sign*9,yy,3,'#9ba3a1');line(side+sign*9-1.5,yy,side+sign*9+1.5,yy,'#354047')
+   }
+  }
+  ctx.beginPath();ctx.rect(0,cam,1080,H);ctx.clip()
+ }
  if(leg.v>=2){
   const lane=final?270:leg.kind==='heat'?216:120
   for(let i=0;i<1080/lane;i++){
@@ -5517,10 +5673,11 @@ function raceField(ranked,t){
    txt('STA / '+pad(max(0,floor(yy/260))),94,yy+19,13,accent+'8a',500,130)
   }
  }
- for(let x=0;x<=1080;x+=60)line(x,cam,x,cam+H,'#99b5ff0d')
- for(let y=floor(cam/60)*60;y<cam+H;y+=60){
+ const gridStep=sim.version===4?120:60
+ for(let x=0;x<=1080;x+=gridStep)line(x,cam,x,cam+H,'#99b5ff0d')
+ for(let y=floor(cam/gridStep)*gridStep;y<cam+H;y+=gridStep){
   line(0,y,1080,y,'#99b5ff0d')
-  for(let x=0;x<1080;x+=60)circle(x,y,1.1,'#96bffa30')
+  for(let x=0;x<1080;x+=gridStep)circle(x,y,1.1,'#96bffa30')
   line(0,y,10,y,accent+'9b',2);line(1070,y,1080,y,accent+'9b',2)
  }
  for(const x of [2,1078])line(x,cam,x,cam+H,accent+'60',3)
@@ -5540,7 +5697,7 @@ function raceField(ranked,t){
  }
  if(leg.v>=3&&final){
   for(const section of sim.sections){
-   if(section.y<cam-45||section.y>cam+H+45)continue
+   if(sim.version===4||section.y<cam-45||section.y>cam+H+45)continue
    box(20,section.y-24,278,47,9,'#0c1424e8');stroke('#e9c88265')
    txt(section.code,47,section.y,19,'#ffdc99',650)
    txt(section.label,72,section.y,21,'#fff2d9',620,206,'left')
@@ -5556,7 +5713,7 @@ function raceField(ranked,t){
    }
   }
  }
- for(const o of obstacles)if(o.y>cam-120&&o.y<cam+H+120)obstacle(o,sim)
+ for(const o of obstacles)if(o.y>cam-185&&o.y<cam+H+185)obstacle(o,sim)
  gates.forEach((g,i)=>{if(g.y>cam-78&&g.y<cam+H+20)gatePanel(g,i,sim)})
  // Tails and sparks are visual only, never fed into the simulation.
  ctx.lineCap='round'
@@ -5574,6 +5731,7 @@ function raceField(ranked,t){
  for(const b of balls){
   if(b.y<cam-r||b.place&&(!done||b.place!==sim.places))continue
   marble(b.x,b.y,r,raceColor(b.i),b.i)
+  if(sim.version===4&&r>=8){ctx.beginPath();ctx.arc(b.x,b.y,r*.78,b.spin,b.spin+.80);stroke('#263348a3',max(1.4,r*.13));ctx.beginPath();ctx.arc(b.x,b.y,r*.78,b.spin+PI,b.spin+PI+.36);stroke('#fff7dcbb',1.4)}
  }
  if(t>=launch||final){
   const seen=[]
@@ -5662,13 +5820,58 @@ function runFrame(t){
  txt('场次  '+leg.seed.toString(16).toUpperCase().padStart(8,'0'),70,814,17,'#b6cae8',500,320,'left')
 }
 
+// Eight admission tickets. This presentation reads only the committed order;
+// the order of these tickets is neither a finish rank nor a final starting lane.
+const ticketTimes=[.43,.85,1.27,1.69,2.19,2.65,3.25,3.99]
+function shortlistTickets(count,finalists,t){
+ const pale='#efdcb5',ink='#2c251d',muted='#756044',shown=ticketTimes.filter(at=>t>=at+.25).length
+ ctx.save()
+ ctx.globalAlpha=1-ease((t-5.17)/.23)
+ txt(prize().name,88,139,23,pale,560,240,'left')
+ txt('八强入围',84,208,63,'#fff8e9',680,565,'left')
+ txt('从 '+count+' 位待抽成员中等概率抽取',89,265,22,'#d9ccba',500,850,'left')
+ txt(pad(shown)+'  /  08',1512,213,44,pale,560,290,'right')
+ line(87,302,1512,302,'#dec29352',1)
+ for(let i=0;i<8;i++){
+  const age=t-ticketTimes[i],u=ease(age/.51),face=u>=.5,edge=abs(cos(PI*u)),tilt=sin(PI*u)
+  const cx=260+(i%4)*360,cy=424+floor(i/4)*200
+  ctx.save();ctx.translate(cx,cy-10*tilt)
+  // The hinge tips the stock toward the audience; edge-on the name is concealed.
+  ctx.transform(1,0,.075*tilt,max(.025,edge),0,0)
+  const w=330,h=159,x=-w/2,y=-h/2,tear=85,notch=6
+  const mat=ctx.createLinearGradient(0,y,0,-y)
+  mat.addColorStop(0,face?'#fff5db':'#34302c');mat.addColorStop(1,face?'#e5cd9e':'#1d1d20')
+  ctx.beginPath();ctx.moveTo(x+8,y);ctx.lineTo(tear-notch,y);ctx.arc(tear,y,notch,PI,0,true)
+  ctx.lineTo(-x-8,y);ctx.quadraticCurveTo(-x,y,-x,y+8);ctx.lineTo(-x,-y-8);ctx.quadraticCurveTo(-x,-y,-x-8,-y)
+  ctx.lineTo(tear+notch,-y);ctx.arc(tear,-y,notch,0,PI,true);ctx.lineTo(x+8,-y);ctx.quadraticCurveTo(x,-y,x,-y-8);ctx.lineTo(x,y+8);ctx.quadraticCurveTo(x,y,x+8,y);ctx.closePath();ctx.fillStyle=mat;ctx.fill();stroke(face?'#ffebbc':'#827059',1.4)
+  ctx.save();ctx.setLineDash([2,5]);line(tear,y+12,tear,-y-12,face?'#90774d':'#7d6f57',1.1);ctx.restore()
+  txt('S T A   /   决赛席位',x+19,y+25,15,face?muted:'#c1b19b',620,218,'left')
+  if(face){
+   txt(label(finalists[i]),x+17,1,36,ink,700,212,'left')
+   if(dept(finalists[i]))txt(dept(finalists[i]),x+19,52,17,muted,500,210,'left')
+  }else{
+   txt('待揭晓',x+18,4,32,'#c7bbac',550,210,'left')
+   line(x+19,51,x+52,51,'#a594735e',2)
+  }
+  txt(pad(i+1),124,-1,36,face?'#5e4a2c':'#b3a28a',600,65)
+  if(tilt>.02){
+   line(x+4,y+1,-x-4,y+1,'rgba(255,242,199,'+(.83*tilt)+')',2)
+  }
+  ctx.restore()
+ }
+ line(87,751,1512,751,'#dec29352')
+ txt('揭晓顺序不代表比赛名次',89,784,19,'#ccbeaa',480,850,'left')
+ txt('STA   /   GRAND FINAL',1512,785,15,pale,600,348,'right')
+ ctx.restore()
+}
+
 function selection(a,b,t,d,kind){
- const reverse=a.length<=8&&a.length-b.length===1,grand=kind==='grand'||kind==='grand-shortlist'
+ const reverse=a.length<=8&&a.length-b.length===1,grand=kind==='grand'
  const finalCut=mode==='cut'&&a.length<=8&&a.length>b.length
  const revealAt=i=>.25+.48*i/max(1,(round.cutOrder?.length||1)-1)
  const eliminated=finalCut?round.cutOrder.filter((_,i)=>t/d>=revealAt(i)+.12).length:0
  const k=finalCut?ease((t/d-.86)/.13):ease((t/d-.63)/.32)
- title(prize().name,kind==='grand-shortlist'?'等概率随机选出八强  ·  '+a.length+' → '+b.length:a===b?'剩余 '+a.length+' 人':finalCut?'剩余 '+(a.length-eliminated)+' 人　 /　 '+b.length+' 个名额':grand?'决赛入围　 /　'+b.length+' 人':a.length+' 人　 →　 '+b.length+' 人')
+ title(prize().name,a===b?'剩余 '+a.length+' 人':finalCut?'剩余 '+(a.length-eliminated)+' 人　 /　 '+b.length+' 个名额':grand?'决赛入围　 /　'+b.length+' 人':a.length+' 人　 →　 '+b.length+' 人')
  const positions=(list,i)=>grid(list,i,218,512,list.length<=8?4:list.length<=16?4:list.length<=32?8:10)
  const focus=reverse?(a.findIndex(m=>!b.includes(m))+floor(48*(1-clamp(t/d/.63))**2))%a.length:-1
  if(reverse&&focus!==round.tick){round.tick=focus;ping(550,.1,.035)}
@@ -5790,7 +5993,7 @@ function draw(){
   prepareRace('final',finalists,count,heat,count)
   if(mode==='lineup'){
    round.seen=new Set();round.tick=-1
-   animate('qualify',5,t=>selection(a,finalists,t,5,'grand-shortlist'),()=>setMode('lineup'))
+   animate('qualify',5.4,t=>shortlistTickets(a.length,finalists,t),()=>setMode('lineup'))
   }
   return
  }
@@ -5825,10 +6028,19 @@ function reveal(){
  hit();burst(800,420,64,c);burst(330,315,38,c);burst(1270,315,38,c)
  setMode('results')
 }
+function clearAwardForeground(next){
+ // Result controls are DOM while stage text is Canvas. Clear the old Canvas
+ // before sync changes award controls; otherwise a slow frame can show both.
+ if(mode!==next&&(mode==='results'||next==='results')){
+  ctx.save();ctx.resetTransform();ctx.clearRect(0,0,canvas.width,canvas.height);ctx.restore()
+ }
+}
 function setMode(next){
+ clearAwardForeground(next)
  guard=performance.now()+450;mode=next;time=0;after=null;paint=null;sync()
 }
 function animate(next,d,fn,done){
+ clearAwardForeground(next)
  mode=next;time=0;span=d;paint=fn;after=done;sync()
 }
 function open(){
@@ -5911,7 +6123,7 @@ $('playback').onclick=()=>{if(mode==='results'&&replayOf()){unlock();startRace(r
 $('heat').onclick=()=>{if(mode==='results'&&replayOf()?.heat){
  unlock();const h=replayOf().heat
  if(h.kind==='random-shortlist'){
-  round={seen:new Set(),tick:-1,replay:true};animate('qualify',5,t=>selection(h.entries,h.entries.slice(0,8),t,5,'grand-shortlist'),()=>setMode('results'))
+  round={seen:new Set(),tick:-1,replay:true};animate('qualify',5.4,t=>shortlistTickets(h.entries.length,h.entries.slice(0,8),t),()=>setMode('results'))
  }else startRace(h)
 }}
 $('action').onclick=action;$('skip').onclick=skip
@@ -6131,7 +6343,11 @@ function dissolve(){
 let frameSeconds=1/60,joined=false,last=performance.now(),countFrames=0,second=last
 function frame(now){
  if(get().activeModal){last=now;second=now;countFrames=0;requestAnimationFrame(frame);return}
- const dt=min(.09,(now-last)/1000);last=now;frameSeconds=dt;clock+=dt;time+=dt
+ const elapsed=(now-last)/1000,dt=min(.09,elapsed);last=now;frameSeconds=dt;clock+=dt
+ // Ticket reveals are timed beats, not a simulation: slow projection frames must not stretch the draw.
+ // Keep visible v4 competition paced in wall time without skipping fixed physics ticks.
+ const liveFinal=mode==='running'&&round?.leg?.v===4&&round.leg.kind==='final'&&!document.hidden
+ time+=mode==='qualify'?elapsed:liveFinal?min(.25,elapsed):dt
  if(now-second>=1000){
  const fps=Math.round(countFrames*1000/(now-second))
  $('fps').textContent=get().showFps?fps+' FPS':''

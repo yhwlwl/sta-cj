@@ -15,3 +15,13 @@ test('qualifier-only replacements show qualification, never fabricated final tim
  trace.heat={entries:[{id:'a'},{id:'z'}],finish:[{index:0,seconds:2},{index:1,seconds:3}]}
  assert.equal(fn({employee:{id:'z'},trace,replaces:'old'}),'递补 · 入围赛第 2 名 · 3.00 s')
 })
+test('award boundaries erase the outgoing canvas before switching result DOM',()=>{
+ const fn=Function('mode','ctx','canvas',html.slice(html.indexOf('function clearAwardForeground('),html.indexOf('function setMode('))+';return clearAwardForeground')
+ for(const [from,to,n] of [['running','results',1],['results','ready',1],['results','closing',1],['results','results',0],['ready','running',0]]){
+  const calls=[];const ctx={save(){},resetTransform(){},clearRect(...a){calls.push(a)},restore(){}}
+  fn(from,ctx,{width:1600,height:900})(to)
+  assert.equal(calls.length,n);if(n)assert.deepEqual(calls[0],[0,0,1600,900])
+ }
+ assert.match(html,/function setMode\(next\)\{\s*clearAwardForeground\(next\)[\s\S]*?sync\(\)/)
+ assert.match(html,/function animate\(next,d,fn,done\)\{\s*clearAwardForeground\(next\)[\s\S]*?sync\(\)/)
+})
