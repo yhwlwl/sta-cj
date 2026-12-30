@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 const html=readFileSync(new URL('../dist/index.html',import.meta.url),'utf8')
 const get=(start,end)=>runInNewContext('('+html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start))).trim()+')')
-const next=get('function staNextReserve(','function Ko(')
+const helpers=runInNewContext('(()=>{'+html.slice(html.indexOf('function staReserveCandidates('),html.indexOf('function Ko('))+';return {staReserveCandidates,staNextReserve,staResultRows}})()')
+const next=helpers.staNextReserve
 const pool=get('function Ko(','function Cv(')
 const members=['a','b','c','d','e','f','g'].map(id=>({id,name:id}))
 const record=(id,voided=false)=>({recordId:id,employee:members.find(m=>m.id===id),voided,trace:{rankIds:['a','b','c','d','e','f','g']}})
@@ -29,4 +30,20 @@ test('rank saved at draw and checkpoint, race includes all finishers, count chec
  assert.match(html,/rankIds:\[\.\.\.new Set\(ranked.concat\(heatIds\)\)\]/)
  assert.match(html,/requested>a.length/)
  assert.match(html,/Math.max\(active,1,Math.min\(999,Math.floor/)
+})
+
+test('candidate rank remains original rank and list skips unavailable identities',()=>{
+ const state={employees:members.filter(m=>m.id!=='d'),records:[record('a'),record('b',true),record('c')]}
+ assert.deepEqual(Array.from(helpers.staReserveCandidates(state,state.records[0]),x=>[x.rank,x.employee.id]),[[5,'e'],[6,'f'],[7,'g']])
+ assert.equal(helpers.staReserveCandidates(state,{}),null)
+})
+test('replacement retains the absent winner’s display slot even after repeated replacement',()=>{
+ const original=[{...record('a',true),prizeId:'third',batchId:'x'},{...record('b'),prizeId:'third',batchId:'x'}]
+ const first={...record('c',true),prizeId:'third',batchId:'x',replaces:'a'}
+ const second={...record('d'),prizeId:'third',batchId:'x',replaces:'c'}
+ assert.deepEqual(Array.from(helpers.staResultRows([second,first,...original],'third'),r=>r.employee.id),['d','b'])
+})
+test('first-prize animation eliminates worst rank before nearest missed reserve',()=>{
+ assert.match(html,/round.cutOrder=ordered.slice\(size\).map\(m=>m.id\).reverse\(\)/)
+ assert.match(html,/order\/max\(1,round.cutOrder.length-1\)/)
 })
