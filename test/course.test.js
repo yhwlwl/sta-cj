@@ -29,7 +29,7 @@ for (const [kind,n,k] of [['drop',80,15],['heat',60,8],['final',8,1],['final',2,
         assert.ok(row[2]>0 && (!i || result[i-1][2]<=row[2]))
       })
       if(kind==='final'){
-        assert.equal(sim.gates.length,2)
+        assert.equal(sim.gates.length,1)
         assert.ok(sim.gates.every(g=>Number.isFinite(g.open)&&g.open<=sim.tick))
       }
       return result
@@ -37,3 +37,28 @@ for (const [kind,n,k] of [['drop',80,15],['heat',60,8],['final',8,1],['final',2,
     assert.deepEqual(run(1),run(45))
   })
 }
+
+// Real rank prefix must match a full-course rerun used for reserve ordering.
+// Keep enough varied seeds to catch stalls and check both historical replay versions.
+const nativeBuild=new Function('return ('+html.slice(start,end+'return sim\n}'.length)+')')()
+test('v2 course families are distinct and retain v1 replay profile',()=>{
+ const signature=kind=>new Set(nativeBuild(42,kind==='final'?8:60,kind,1,2).obstacles.map(x=>x.type))
+ assert.ok(signature('drop').has('peg')&&!signature('drop').has('rotor'))
+ assert.ok(signature('heat').has('rotor')&&!signature('heat').has('peg'))
+ assert.ok(signature('final').has('shift')&&nativeBuild(42,8,'final',1,2).gates.length===1)
+ assert.equal(nativeBuild(42,8,'final',1,1).gates.length,2)
+})
+test('ordered full finish and prefix agree for custom quotas and both race legs',()=>{
+ for(const [kind,n,k] of [['drop',80,15],['heat',60,8],['final',8,1],['heat',80,12],['final',8,4],['drop',40,40]]){
+  for(let i=0;i<4;i++){
+   const seed=i*100003+27
+   const race=places=>{
+    const sim=nativeBuild(seed,n,kind,places,2)
+    while(sim.finishers.length<places&&sim.elapsed<65){sim.step();sim.events.length=0}
+    assert.equal(sim.finishers.length,places)
+    return sim.finishers.map(b=>[b.i,b.at])
+   }
+   assert.deepEqual(race(k),race(n).slice(0,k))
+  }
+ }
+})
