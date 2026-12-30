@@ -62,3 +62,37 @@ test('ordered full finish and prefix agree for custom quotas and both race legs'
   }
  }
 })
+
+test('v3 final actually integrates seesaw angular impulse, portal collisions and spring ejection',()=>{
+ const sim=nativeBuild(27,8,'final',8,3)
+ const seesaws=sim.obstacles.filter(o=>o.type==='seesaw'),initial=seesaws.map(o=>o.angle)
+ assert.ok(seesaws.length>=8)
+ assert.equal(sim.gates.filter(g=>g.kind==='portal').length,2)
+ assert.ok(sim.sprints.length>=8)
+ assert.ok(sim.balls.every(b=>b.y===0&&b.vy===0&&!b.place))
+ sim.step()
+ assert.ok(sim.balls.every(b=>b.y>0&&b.y===sim.balls[0].y))
+ const interactions=new Set()
+ let maxSpeed=0
+ while(sim.finishers.length<8&&sim.elapsed<40){
+  sim.step();sim.events.forEach(e=>interactions.add(e[4]));sim.events.length=0
+  for(const ball of sim.balls)maxSpeed=Math.max(maxSpeed,ball.vy)
+ }
+ assert.equal(sim.finishers.length,8)
+ for(const kind of ['seesaw','portal','spring'])assert.ok(interactions.has(kind),kind)
+ assert.ok(maxSpeed>390)
+ assert.ok(seesaws.some((o,i)=>o.angle!==initial[i]))
+})
+test('v3 reserve order exactly matches same-seed prefix for varied grand custom awards',()=>{
+ for(const [n,k] of [[8,1],[8,2],[8,7],[2,1],[12,8],[60,10]]){
+  for(let i=0;i<4;i++){
+   const seed=i*100003+27
+   function run(places){
+    const sim=nativeBuild(seed,n,'final',places,3)
+    while(sim.finishers.length<places&&sim.elapsed<40){sim.step();sim.events.length=0}
+    assert.equal(sim.finishers.length,places);return sim.finishers.map(b=>[b.i,b.at])
+   }
+   assert.deepEqual(run(k),run(n).slice(0,k))
+  }
+ }
+})
